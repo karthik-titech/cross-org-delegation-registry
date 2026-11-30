@@ -25,15 +25,62 @@ const leapSecondDays = new Set([
 
 /** Return the first timestamp field that exceeds the precision limit, if any. */
 export function findOverpreciseFixtureInstant(json) {
-  // Consume complete JSON strings, pairing a key with its value when the value is a string.
-  const strings = /("(?:[^"\\]|\\[\s\S])*")(?:[ \t\r\n]*:[ \t\r\n]*("(?:[^"\\]|\\[\s\S])*"))?/g;
-  for (const [, key, value] of json.matchAll(strings)) {
-    if (value === undefined) continue;
-    const field = JSON.parse(key);
-    if (field !== "at" && field !== "valid_at") continue;
-    const match = timestamp.exec(JSON.parse(value));
-    if (match?.[7]?.length > maxFractionDigits) return field;
+  const tokens = /[ \t\r\n]*("(?:[^"\\\u0000-\u001f]|\\(?:["\\/bfnrt]|u[\da-fA-F]{4}))*"|-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?|true|false|null|[{}\[\]:,]|(?![\s\S]))/y;
+  const maxDepth = 64;
+  let token;
+  let overpreciseField;
+
+  function invalidJson() {
+    throw new SyntaxError("invalid case JSON");
   }
+
+  function advance() {
+    token = tokens.exec(json)?.[1];
+    if (token === undefined) invalidJson();
+  }
+
+  // The scope identifies the only containers whose immediate children can carry timestamps.
+  function visit(depth, scope, field) {
+    if (token !== "{" && token !== "[") {
+      if ("}],:".includes(token)) invalidJson();
+      if (field && token.startsWith('"')) {
+        const match = timestamp.exec(JSON.parse(token));
+        if (match?.[7]?.length > maxFractionDigits) overpreciseField ??= field;
+      }
+      advance();
+      return;
+    }
+
+    if (depth > maxDepth) throw new SyntaxError("case JSON nesting exceeds " + maxDepth + " levels");
+    const object = token === "{";
+    const end = object ? "}" : "]";
+    const instantKey = scope === "root" ? "at" : scope === "consent row" ? "valid_at" : undefined;
+    advance();
+    if (token !== end) {
+      while (true) {
+        if (object) {
+          if (!token.startsWith('"')) invalidJson();
+          const key = JSON.parse(token);
+          advance();
+          if (token !== ":") invalidJson();
+          advance();
+          const childScope = scope === "root" && key === "consent" && token === "[" ? "consent" : undefined;
+          visit(depth + 1, childScope, key === instantKey ? key : undefined);
+        } else {
+          visit(depth + 1, scope === "consent" && token === "{" ? "consent row" : undefined);
+        }
+        if (token === end) break;
+        if (token !== ",") invalidJson();
+        advance();
+      }
+    }
+    advance();
+  }
+
+  advance();
+  visit(1, token === "{" ? "root" : undefined);
+  if (token !== "") invalidJson();
+  return overpreciseField;
 }
 
 /**

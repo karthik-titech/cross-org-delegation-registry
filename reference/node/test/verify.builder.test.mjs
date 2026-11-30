@@ -819,11 +819,50 @@ test("B:verify CLI reports large arguments and missing presentations, and reject
     });
   }
 
+  await t.test("CLI refuses overprecise timestamps in earlier consent arrays and later consent rows", () => {
+    const badRow = { ...caseData.consent[0], valid_at: overprecise };
+    const earlierConsent = JSON.stringify([caseData.consent[0], badRow]);
+    for (const text of [
+      caseJson.replace('"consent":', '"consent":' + earlierConsent + ',"consent":'),
+      JSON.stringify({ ...caseData, consent: [...caseData.consent, badRow] }),
+    ]) {
+      writeCase(text);
+      const refused = run();
+      assert.equal(refused.status, 2, refused.stderr);
+      assert.match(refused.stderr, /\(valid_at\): more than 9 fractional-second digits/);
+    }
+  });
+
+  await t.test("CLI ignores timestamp fields outside the case and consent row paths", () => {
+    writeCase(JSON.stringify({
+      ...caseData,
+      args: { at: overprecise, consent: [{ valid_at: overprecise }], extra: [null, false, -1.5e-20] },
+      valid_at: overprecise,
+      consent: caseData.consent.map((row) => ({ ...row, at: overprecise, args: { valid_at: overprecise } })),
+    }));
+    const ignored = run();
+    assert.equal(ignored.status, 0, ignored.stderr);
+    assert.deepEqual(lines(ignored), [pass]);
+  });
+
   await t.test("CLI ignores timestamp members quoted inside another string", () => {
     writeCase(JSON.stringify({ ...caseData, description: '"at":"' + overprecise + '"' }));
     const quoted = run();
     assert.equal(quoted.status, 0, quoted.stderr);
     assert.deepEqual(lines(quoted), [pass]);
+  });
+
+  await t.test("CLI refuses case JSON beyond 64 levels of nesting", () => {
+    const nested = (depth) => caseJson.slice(0, -1) + ',"args":' + "[".repeat(depth) + "null" + "]".repeat(depth) + "}";
+    writeCase(nested(63));
+    const withinLimit = run();
+    assert.equal(withinLimit.status, 0, withinLimit.stderr);
+    assert.deepEqual(lines(withinLimit), [pass]);
+
+    writeCase(nested(64));
+    const tooDeep = run();
+    assert.equal(tooDeep.status, 1, tooDeep.stderr);
+    assert.match(tooDeep.stderr, /case JSON nesting exceeds 64 levels/);
   });
 });
 
