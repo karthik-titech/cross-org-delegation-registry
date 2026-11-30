@@ -12,6 +12,7 @@ import (
 )
 
 const vectorPath = "vectors/pedigree-01"
+const maxTimestampScanDepth = 64
 
 // DefaultVectorDir locates the vector directory from the repository or module root.
 func DefaultVectorDir() string {
@@ -161,7 +162,7 @@ func checkFractionalDigits(id string, data []byte) error {
 	// Keep numbers as text, as readVector does, so that a number outside the
 	// float64 range elsewhere in the case does not fail this scan.
 	d.UseNumber()
-	field, err := excessFractionField(d, "case", "")
+	field, err := excessFractionField(d, "case", "", 0)
 	if err != nil {
 		return fmt.Errorf("%s: %w", id, err)
 	}
@@ -176,8 +177,8 @@ func checkFractionalDigits(id string, data []byte) error {
 // is "case" for the case object, "consent" for a consent array, and
 // "consent[i]" for a consent entry. A nonempty field marks the value as a
 // timestamp with that name. Member names match as encoding/json matches them,
-// without regard to case.
-func excessFractionField(d *json.Decoder, scope, field string) (string, error) {
+// without regard to case. Depth counts the enclosing objects and arrays.
+func excessFractionField(d *json.Decoder, scope, field string, depth int) (string, error) {
 	token, err := d.Token()
 	if err != nil {
 		return "", err
@@ -188,6 +189,9 @@ func excessFractionField(d *json.Decoder, scope, field string) (string, error) {
 			return field, nil
 		}
 	case json.Delim:
+		if depth >= maxTimestampScanDepth {
+			return "", fmt.Errorf("JSON nesting exceeds depth limit of %d", maxTimestampScanDepth)
+		}
 		for i := 0; d.More(); i++ {
 			childScope, childField := "", ""
 			if v == '[' {
@@ -209,7 +213,7 @@ func excessFractionField(d *json.Decoder, scope, field string) (string, error) {
 					childField = scope + ".valid_at"
 				}
 			}
-			found, err := excessFractionField(d, childScope, childField)
+			found, err := excessFractionField(d, childScope, childField, depth+1)
 			if err != nil || found != "" {
 				return found, err
 			}

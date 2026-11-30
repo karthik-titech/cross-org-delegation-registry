@@ -64,6 +64,32 @@ func TestRunnerFractionalDigits(t *testing.T) {
 	}
 }
 
+func TestFractionalDigitsScanDepth(t *testing.T) {
+	const id = "depth-case"
+	const depthError = id + ": JSON nesting exceeds depth limit of 64"
+	for _, tc := range []struct {
+		name  string
+		depth int
+		want  string
+	}{
+		{"at limit", 64, ""},
+		{"above limit", 65, depthError},
+		{"very deep", 100000, depthError},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			data := `{"nested":` + strings.Repeat("[", tc.depth-1) + "0" +
+				strings.Repeat("]", tc.depth-1) + "}"
+			var got string
+			if err := checkFractionalDigits(id, []byte(data)); err != nil {
+				got = err.Error()
+			}
+			if got != tc.want {
+				t.Fatalf("checkFractionalDigits error = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestPublishedVectorsFractionalDigits(t *testing.T) {
 	if err := RunVectors(vectorDir, io.Discard); err != nil {
 		t.Fatal(err)
