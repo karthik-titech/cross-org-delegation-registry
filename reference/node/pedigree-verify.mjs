@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import process from "node:process";
 import { isDeepStrictEqual } from "node:util";
-import { parseFixtureInstant } from "./lib/fixture-instant.mjs";
+import { findOverpreciseFixtureInstant, parseFixtureInstant } from "./lib/fixture-instant.mjs";
 import { loadFixtures } from "./lib/fixtures.mjs";
 import { canonicalize } from "./lib/jcs.mjs";
 import { verify } from "./lib/verify.mjs";
@@ -67,7 +67,9 @@ function readCase(entry, dir) {
     throw new Error("digest mismatch: expected " + entry.digest + ", got " + digest);
   }
 
-  return JSON.parse(bytes);
+  const text = bytes.toString("utf8");
+  const overpreciseField = findOverpreciseFixtureInstant(text);
+  return { overpreciseField, data: overpreciseField ? undefined : JSON.parse(text) };
 }
 
 function runCase(data, id, { policies, ceilings }) {
@@ -108,17 +110,21 @@ function main(args) {
   for (const row of run.expected) {
     const { id, presentation } = row;
     if (!cases.has(id)) {
-      let data;
+      let caseFile;
       try {
-        data = readCase(run.entries.get(id), run.dir);
+        caseFile = readCase(run.entries.get(id), run.dir);
       } catch (error) {
         console.error(JSON.stringify(id) + ": " + error.message);
         cases.set(id, null);
         exitCode ||= 1;
         continue;
       }
-      if (!parseFixtureInstant(data?.at)) {
-        console.error(JSON.stringify(id) + ": invalid case timestamp");
+      const { data, overpreciseField } = caseFile;
+      if (overpreciseField || !parseFixtureInstant(data?.at)) {
+        const message = overpreciseField
+          ? "invalid case timestamp (" + overpreciseField + "): more than 9 fractional-second digits"
+          : "invalid case timestamp";
+        console.error(JSON.stringify(id) + ": " + message);
         cases.set(id, []);
         exitCode = 2;
       } else {

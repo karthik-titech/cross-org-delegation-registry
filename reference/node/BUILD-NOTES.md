@@ -19,4 +19,6 @@
 - Draft Sections 5.3, 6.3 and 12.6. The library reads each of the three limits once before processing and requires a positive safe integer for each. An absent or invalid limit throws `TypeError`. If reading a limit throws, the library wraps that error as the cause of a `TypeError`.
 - Draft Sections 5.3, 7.2 and 8.3. A chain with a mandate records `policy_fixture` first, when step 5 consults fixture effects. Step 11 checks grant coverage before reading the policies fixture. A mandate-free chain that fails the grant check returns `scope_not_granted` with `consent_fixture` and the WPT label. Once the grant check passes, step 11 validates decision rows and fixture ceiling bytes before looking up any decision. A mandate-free chain records `policy_fixture` at that first fixture read, after `consent_fixture` and the WPT label.
 
+Before parsing a case file, the CLI scans every string-valued occurrence of the exact member names `at` and `valid_at` and rejects timestamps with more than 9 fractional-second digits, including earlier occurrences of duplicate members.
+
 The verification gate ran on Node v25.9.0 with OpenSSL 3.6.2. The implementation uses Node 20 standard library APIs.

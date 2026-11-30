@@ -751,8 +751,7 @@ test("B:verify CLI reports large arguments and missing presentations, and reject
     presentations: [{ ...presentation, ...recorded }],
   };
   const writeJson = (name, value) => writeFileSync(join(dir, name), JSON.stringify(value));
-  const writeCase = () => {
-    const caseJson = JSON.stringify(caseData);
+  const writeCase = (caseJson = JSON.stringify(caseData)) => {
     writeFileSync(join(dir, file), caseJson);
     writeJson("manifest.json", {
       largeInteger,
@@ -801,6 +800,30 @@ test("B:verify CLI reports large arguments and missing presentations, and reject
     const tooPrecise = run();
     assert.equal(tooPrecise.status, 2, tooPrecise.stderr);
     assert.match(tooPrecise.stderr, /invalid case timestamp/);
+  });
+
+  caseData.at = "2026-10-18T08:00:15.0009Z";
+  const caseJson = JSON.stringify(caseData);
+  const overprecise = "2026-10-18T08:00:15.0009000000Z";
+  for (const [field, earlier] of [
+    ["at", JSON.stringify("at") + ":" + JSON.stringify(overprecise)],
+    ["valid_at", String.raw`"valid\u005fat" : "2026-10-18T08:00:15.000900000\u0030Z"`],
+  ]) {
+    await t.test("CLI refuses an overprecise earlier occurrence of " + field, () => {
+      const member = JSON.stringify(field) + ":";
+      writeCase(caseJson.replace(member, earlier + "," + member));
+      const duplicate = run();
+      assert.equal(duplicate.status, 2, duplicate.stderr);
+      assert.match(duplicate.stderr, new RegExp("\\(" + field + "\\): more than 9 fractional-second digits"));
+      assert.deepEqual(lines(duplicate), [{ ...pass, got: null, trusted_inputs_used: [], status: "FAIL" }]);
+    });
+  }
+
+  await t.test("CLI ignores timestamp members quoted inside another string", () => {
+    writeCase(JSON.stringify({ ...caseData, description: '"at":"' + overprecise + '"' }));
+    const quoted = run();
+    assert.equal(quoted.status, 0, quoted.stderr);
+    assert.deepEqual(lines(quoted), [pass]);
   });
 });
 
