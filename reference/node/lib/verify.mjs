@@ -280,14 +280,19 @@ function invocationCheck(presentation, trusted, config, maxLifetime, now, leaf, 
 function consentFailure(trusted, root, instant) {
   try {
     const answers = trusted?.consent ?? [];
+    const timedAnswers = [];
+    for (const row of answers) {
+      if (!object(row)) return "status_unknown";
+      const validAt = parseFixtureInstant(row.valid_at);
+      if (!validAt || Object.keys(row).some((key) => key !== "valid_at" &&
+          key.toLowerCase() === "valid_at" && !parseFixtureInstant(row[key]))) return "status_unknown";
+      timedAnswers.push({ row, validAt });
+    }
     for (const id of root.consent_chain) {
       let active = false;
       let revoked = false;
-      for (const row of answers) {
-        if (!object(row)) return "status_unknown";
+      for (const { row, validAt } of timedAnswers) {
         if (row.trust_anchor_kid !== root.iss || row.consent_id !== id) continue;
-        const validAt = parseFixtureInstant(row.valid_at);
-        if (!validAt) return "status_unknown";
         if (validAt.seconds !== instant.seconds || validAt.fraction !== instant.fraction ||
             validAt.leapSecond !== instant.leapSecond) continue;
         const value = has(row, "active") ? row.active : undefined;

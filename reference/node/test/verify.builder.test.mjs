@@ -483,6 +483,30 @@ test("B:verify gives status_unknown for more than 9 fractional digits in a requi
   });
 });
 
+test("B:verify checks valid_at on unused consent rows and in other letter cases", () => {
+  const tooPrecise = "2026-10-18T08:00:15.0000000000Z";
+  check("status_unknown", allLabels.slice(0, 2), {
+    changeInputs: (_p, t) => {
+      t.consent.push({ ...t.consent[0], consent_id: "unused", valid_at: tooPrecise });
+    },
+  });
+  check("status_unknown", allLabels.slice(0, 2), {
+    changeInputs: (_p, t) => {
+      t.consent[0] = { Valid_At: tooPrecise, ...t.consent[0] };
+    },
+  });
+});
+
+test("B:verify accepts one through nine fractional digits in at and valid_at", () => {
+  for (let digits = 1; digits <= 9; digits++) {
+    const instant = "2026-10-18T08:00:15." + "1".repeat(digits) + "Z";
+    const { run } = setup({
+      changeInputs: (_p, t) => { t.consent[0].valid_at = instant; },
+    });
+    assert.deepEqual(run(instant), { outcome: "permit", trustedInputsUsed: allLabels }, instant);
+  }
+});
+
 test("B:verify accepts consent answers parsed in another realm", () => {
   for (const active of [true, false]) {
     const changeInputs = (_p, t) => { t.consent[0].active = active; };
