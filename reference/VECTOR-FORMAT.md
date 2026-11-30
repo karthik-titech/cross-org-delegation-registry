@@ -8,12 +8,22 @@ Each case in [vectors/pedigree-01](../vectors/pedigree-01/) is stored as `<id>.j
 | `source` | `appendix_a` for cases based on Appendix A of PEDIGREE -01, or `local` for cases added by this suite. |
 | `presentations` | Ordered list. Each entry has `chain` (compact tokens in root-to-leaf order), `invocation` (compact invocation or an empty string), and `args` (the request argument object). It also records `outcome` and the ordered `trusted_inputs_used` labels. |
 | `wpt` | One Workload Proof Token assumption per presentation. Each entry has `presentation_index` (one-based), `holder_key` (base64-encoded Ed25519 public key), `fresh` (assumed freshness and replay-check result), and `covers` (request fields covered). |
-| `consent` | Trusted fixture answers. Each entry has `trust_anchor_kid`, `consent_id`, `valid_at` (RFC 3339 timestamp), and `active` (boolean). |
-| `at` | RFC 3339 verification time. |
+| `consent` | Trusted fixture answers. Each entry has `trust_anchor_kid`, `consent_id`, `valid_at` (RFC 3339 timestamp with at most 9 fractional-second digits), and `active` (boolean). |
+| `at` | RFC 3339 verification time with at most 9 fractional-second digits. |
 | `trust_anchors` | Map from configured issuer IDs to base64-encoded Ed25519 public keys. |
 | `verifier_ids` | Accepted verifier audience IDs. |
 | `replay_available` | Boolean that controls whether invocation replay state is available. |
 | `keys` | Reproducibility data. Each entry has a `label` of `TEST ONLY`, a numeric `index`, and the hexadecimal Ed25519 seed in `seed_hex`. |
+
+Both reference verifiers refuse a longer fraction. They apply the check at different points:
+
+| Field | Go runner | Node CLI |
+|---|---|---|
+| `at` | Checked for every case before verification. A longer fraction stops the run with an error that names the case and the field (exit code 1). | Checked for every case before verification. A longer fraction gives `invalid case timestamp`, a failed row for each expected presentation, and exit code 2. |
+| `consent[].valid_at` | Checked on every consent entry before verification, including entries the chain does not use. A longer fraction stops the run with an error that names the case and the entry index. | Checked during the consent step, and only on entries whose `trust_anchor_kid` and `consent_id` match a consent ID the chain requires. A longer fraction on such an entry gives the outcome `status_unknown`. An entry the chain does not use, or a presentation refused before the consent step, is not checked. |
+| Repeated member | Every occurrence of `at` and `valid_at` is checked, so a longer fraction in an earlier occurrence is refused. | The case file is read with `JSON.parse`, which keeps the last occurrence. Only that value is checked. |
+
+Case files should not repeat a member name.
 
 [expected.json](../vectors/pedigree-01/expected.json) is the frozen result table. Its `cases` array has one entry per presentation with `id`, `source`, one-based `presentation`, `outcome`, and ordered `trusted_inputs_used`. The generator leaves this file untouched.
 

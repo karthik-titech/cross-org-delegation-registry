@@ -68,7 +68,7 @@ func readPinned(dir string) (map[string][]pinnedResult, []string, error) {
 	var table struct {
 		Cases []pinnedResult `json:"cases"`
 	}
-	if err := readVector(filepath.Join(dir, "expected.json"), &table); err != nil {
+	if _, err := readVector(filepath.Join(dir, "expected.json"), &table); err != nil {
 		return nil, nil, err
 	}
 	if len(table.Cases) == 0 {
@@ -136,26 +136,111 @@ func checkCaseFiles(dir string, groups map[string][]pinnedResult) error {
 	return nil
 }
 
-func readVector(path string, dst any) error {
+func readVector(path string, dst any) ([]byte, error) {
 	b, err := os.ReadFile(path)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	d := json.NewDecoder(bytes.NewReader(b))
 	d.UseNumber()
 	d.DisallowUnknownFields()
 	if err := d.Decode(dst); err != nil {
-		return fmt.Errorf("%s: %w", path, err)
+		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 	if _, err := d.Token(); err != io.EOF {
-		return fmt.Errorf("%s: trailing JSON input", path)
+		return nil, fmt.Errorf("%s: trailing JSON input", path)
+	}
+	return b, nil
+}
+
+func checkFractionalDigits(id string, data []byte) error {
+	// Decoding into time.Time drops fractional digits past the ninth, and a
+	// repeated member keeps only its last value. Walk the same bytes token by
+	// token so that every occurrence of at and consent[].valid_at is checked.
+	d := json.NewDecoder(bytes.NewReader(data))
+	// Keep numbers as text, as readVector does, so that a number outside the
+	// float64 range elsewhere in the case does not fail this scan.
+	d.UseNumber()
+	field, err := excessFractionField(d, "case", "")
+	if err != nil {
+		return fmt.Errorf("%s: %w", id, err)
+	}
+	if field != "" {
+		return fmt.Errorf("%s: %s has more than 9 fractional-second digits", id, field)
 	}
 	return nil
 }
 
+// excessFractionField reads one JSON value and returns the name of the first
+// timestamp member in it with more than 9 fractional-second digits. The scope
+// is "case" for the case object, "consent" for a consent array, and
+// "consent[i]" for a consent entry. A nonempty field marks the value as a
+// timestamp with that name. Member names match as encoding/json matches them,
+// without regard to case.
+func excessFractionField(d *json.Decoder, scope, field string) (string, error) {
+	token, err := d.Token()
+	if err != nil {
+		return "", err
+	}
+	switch v := token.(type) {
+	case string:
+		if field != "" && hasExcessFractionalDigits(v) {
+			return field, nil
+		}
+	case json.Delim:
+		for i := 0; d.More(); i++ {
+			childScope, childField := "", ""
+			if v == '[' {
+				if scope == "consent" {
+					childScope = fmt.Sprintf("consent[%d]", i)
+				}
+			} else {
+				key, err := d.Token()
+				if err != nil {
+					return "", err
+				}
+				name, _ := key.(string)
+				switch {
+				case scope == "case" && strings.EqualFold(name, "at"):
+					childField = "at"
+				case scope == "case" && strings.EqualFold(name, "consent"):
+					childScope = "consent"
+				case strings.HasPrefix(scope, "consent[") && strings.EqualFold(name, "valid_at"):
+					childField = scope + ".valid_at"
+				}
+			}
+			found, err := excessFractionField(d, childScope, childField)
+			if err != nil || found != "" {
+				return found, err
+			}
+		}
+		if _, err := d.Token(); err != nil {
+			return "", err
+		}
+	}
+	return "", nil
+}
+
+func hasExcessFractionalDigits(timestamp string) bool {
+	// time.Time accepts either separator. Apply the digit limit to both.
+	separator := strings.IndexAny(timestamp, ".,")
+	if separator < 0 {
+		return false
+	}
+	end := separator + 1
+	for end < len(timestamp) && timestamp[end] >= '0' && timestamp[end] <= '9' {
+		end++
+	}
+	return end-separator-1 > 9
+}
+
 func runVector(dir, id string, pins []pinnedResult, f fixtureSpec, encoder *json.Encoder) error {
 	var c fixtureCase
-	if err := readVector(filepath.Join(dir, id+".json"), &c); err != nil {
+	data, err := readVector(filepath.Join(dir, id+".json"), &c)
+	if err != nil {
+		return err
+	}
+	if err := checkFractionalDigits(id, data); err != nil {
 		return err
 	}
 	if c.ID != id || c.Source != pins[0].Source || len(c.Presentations) != len(pins) {
