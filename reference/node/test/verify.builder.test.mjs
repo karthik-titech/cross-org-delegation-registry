@@ -394,18 +394,31 @@ test("B:verify compares the invocation window at 100 nanoseconds on either side"
   }
 });
 
-test("B:verify truncates subnanosecond digits when comparing a fractional NumericDate", () => {
-  for (const [fraction, outcome] of [["0009765629", "expired"], ["0009765630", "permit"]]) {
+test("B:verify rejects more than 9 fractional digits within one nanosecond after exp", () => {
+  const instant = "2023-11-14T22:13:20.0009765626Z";
+  const exp = numericDateBoundary + 1 / 1024;
+  const { run } = setup({
+    changeRoot: (p) => { p.iat = numericDateBoundary - 15; p.exp = exp; },
+    changeInvocation: (p) => { p.iat = numericDateBoundary - 15; p.exp = exp; },
+    changeInputs: (_p, t) => { t.consent[0].valid_at = instant; },
+  });
+  assert.deepEqual(run(instant), { outcome: "expired", trustedInputsUsed: allLabels.slice(0, 1) });
+});
+
+test("B:verify treats more than 9 fractional digits consisting of zeros like an invalid Date", () => {
+  const { run } = setup();
+  const invalid = run(new Date(NaN));
+  assert.deepEqual(invalid, { outcome: "expired", trustedInputsUsed: allLabels.slice(0, 1) });
+  assert.deepEqual(run("2026-10-18T08:00:15.0000000000Z"), invalid);
+});
+
+test("B:verify preserves exclusive exp at the limit that rejects more than 9 fractional digits", () => {
+  const exp = numericDateBoundary + 0.125;
+  for (const [fraction, outcome] of [["124999999", "permit"], ["125000000", "expired"]]) {
     const instant = "2023-11-14T22:13:20." + fraction + "Z";
     const { run } = setup({
-      changeRoot: (p) => {
-        p.iat = numericDateBoundary + 1 / 1024;
-        p.exp = numericDateBoundary + 60;
-      },
-      changeInvocation: (p) => {
-        p.iat = numericDateBoundary - 15;
-        p.exp = numericDateBoundary + 30;
-      },
+      changeRoot: (p) => { p.iat = numericDateBoundary - 15; p.exp = exp; },
+      changeInvocation: (p) => { p.iat = numericDateBoundary - 15; p.exp = exp; },
       changeInputs: (_p, t) => { t.consent[0].valid_at = instant; },
     });
     const trustedInputsUsed = outcome === "permit" ? allLabels : allLabels.slice(0, 1);
@@ -460,6 +473,14 @@ test("B:verify a matching revoked consent answer overrides an active answer in e
       });
     }
   }
+});
+
+test("B:verify gives status_unknown for more than 9 fractional digits in a required consent row", () => {
+  check("status_unknown", allLabels.slice(0, 2), {
+    changeInputs: (_p, t) => {
+      t.consent.push({ ...t.consent[0], valid_at: "2026-10-18T08:00:15.0000000000Z" });
+    },
+  });
 });
 
 test("B:verify accepts consent answers parsed in another realm", () => {
@@ -677,7 +698,7 @@ test("B:verify binds 1e21 in request arguments using JCS and enforces integer ra
   check("malformed", [], { changeChild: (_p, h) => { h.jwk.extra = 1e21; } });
 });
 
-test("B:verify CLI reports large arguments, missing presentations and exact RFC 3339 case times", (t) => {
+test("B:verify CLI reports large arguments and missing presentations, and rejects more than 9 fractional digits", async (t) => {
   const dir = mkdtempSync(fileURLToPath(new URL("../.builder-vectors-", import.meta.url)));
   t.after(() => rmSync(dir, { recursive: true }));
   const largeInteger = 9007199254740994;
@@ -749,6 +770,14 @@ test("B:verify CLI reports large arguments, missing presentations and exact RFC 
   const invalid = run();
   assert.equal(invalid.status, 2, invalid.stderr);
   assert.deepEqual(lines(invalid), [{ ...pass, got: null, trusted_inputs_used: [], status: "FAIL" }]);
+
+  await t.test("CLI reports an invalid case timestamp for more than 9 fractional digits", () => {
+    caseData.at = "2026-10-18T08:00:15.0009000000Z";
+    writeCase();
+    const tooPrecise = run();
+    assert.equal(tooPrecise.status, 2, tooPrecise.stderr);
+    assert.match(tooPrecise.stderr, /invalid case timestamp/);
+  });
 });
 
 test("B:verify step 11 orders grant, mandate and ceiling decisions using exact fixture inputs", () => {

@@ -1,4 +1,4 @@
-const timestamp = /^(\d{4})-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])T([01]\d|2[0-3]):([0-5]\d):([0-5]\d|60)(?:\.(\d+))?(Z|([+-])([01]\d|2[0-3]):([0-5]\d))(?![\s\S])/i;
+const timestamp = /^(\d{4})-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])T([01]\d|2[0-3]):([0-5]\d):([0-5]\d|60)(?:\.(\d{1,9}))?(Z|([+-])([01]\d|2[0-3]):([0-5]\d))(?![\s\S])/i;
 const monthStarts = [0n, 31n, 59n, 90n, 120n, 151n, 181n, 212n, 243n, 273n, 304n, 334n, 365n];
 
 function isLeapYear(year) {
@@ -22,7 +22,10 @@ const leapSecondDays = new Set([
 ].map((month) => (dayNumber(BigInt(month.slice(0, 4)), Number(month.slice(5)), month.endsWith("06") ? 30n : 31n) -
   epochDay) * 86400n + 86399n));
 
-/** Return the normalized UTC second and fractional digits of an RFC 3339 instant, or null. */
+/**
+ * Return the normalized UTC second and fractional digits of an RFC 3339 instant.
+ * Return null for invalid input, including text with more than 9 fractional-second digits.
+ */
 export function parseFixtureInstant(value) {
   const match = typeof value === "string" ? timestamp.exec(value) : null;
   if (!match) return null;
