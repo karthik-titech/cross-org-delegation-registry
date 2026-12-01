@@ -20,10 +20,10 @@ Both reference verifiers refuse a longer fraction. They apply the check at diffe
 | Field | Go runner | Node CLI |
 |---|---|---|
 | `at` | Checked for every case before verification. A longer fraction stops the run with an error that names the case and the field (exit code 1). | Checked for every case before verification. A longer fraction gives `invalid case timestamp`, a failed row for each expected presentation, and exit code 2. |
-| `consent[].valid_at` | Checked on every consent entry before verification, including entries the chain does not use. A longer fraction stops the run with an error that names the case and the entry index. | Checked during the consent step, and only on entries whose `trust_anchor_kid` and `consent_id` match a consent ID the chain requires. A longer fraction on such an entry gives the outcome `status_unknown`. An entry the chain does not use, or a presentation refused before the consent step, is not checked. |
-| Repeated member | Every occurrence of `at` and `valid_at` is checked, so a longer fraction in an earlier occurrence is refused. | The case file is read with `JSON.parse`, which keeps the last occurrence. Only that value is checked. |
+| `consent[].valid_at` | Checked on every consent entry before verification, including entries the chain does not use. A longer fraction stops the run with an error that names the case and the entry index. | Checked on every consent entry before verification, including entries the chain does not use. A longer fraction gives `invalid case timestamp`, a failed row for each expected presentation, and exit code 2. |
+| Repeated member | Every occurrence of `at` and `valid_at` is checked, so a longer fraction in an earlier occurrence is refused. | The case file bytes are scanned before `JSON.parse`, so every occurrence of the root `at` and of each consent `valid_at` is checked, and a longer fraction in an earlier occurrence is refused. |
 
-Case files should not repeat a member name.
+Both verifiers refuse case JSON nested deeper than 64 levels. Case files should not repeat a member name.
 
 [expected.json](../vectors/pedigree-01/expected.json) is the frozen result table. Its `cases` array has one entry per presentation with `id`, `source`, one-based `presentation`, `outcome`, and ordered `trusted_inputs_used`. The generator leaves this file untouched.
 
